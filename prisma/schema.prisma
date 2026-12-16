@@ -1,0 +1,1230 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+// ============================================================================
+// ENUMS
+// ============================================================================
+
+enum UserStatus {
+  ACTIVE
+  SUSPENDED
+  INACTIVE
+}
+
+enum PartyStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum MachineStatus {
+  ACTIVE
+  MAINTENANCE
+  INACTIVE
+}
+
+enum UnitDimension {
+  COUNT
+  WEIGHT
+  PACKAGING
+}
+
+enum SalesOrderStatus {
+  DRAFT
+  CONFIRMED
+  IN_PRODUCTION
+  COMPLETED
+  CANCELLED
+}
+
+enum ProductionBatchStatus {
+  DRAFT
+  RELEASED
+  IN_PROGRESS
+  ON_HOLD
+  AWAITING_VERIFICATION
+  VERIFIED
+  COMPLETED
+  CANCELLED
+}
+
+enum StageTransactionStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  REJECTED
+}
+
+enum DiscrepancyType {
+  STAGE_TRANSFER_VARIANCE
+  WEIGHT_VARIANCE
+  QUALITY_LOSS
+  OTHER
+}
+
+enum DiscrepancyStatus {
+  OPEN
+  UNDER_INVESTIGATION
+  RESOLVED
+  ACCEPTED
+}
+
+enum InspectionResult {
+  PENDING
+  PASSED
+  FAILED
+  CONDITIONAL
+}
+
+enum StockLocationType {
+  RAW_STORE
+  PRODUCTION_FLOOR
+  FINISHED_GOODS
+  QUARANTINE
+  DISPATCH_BAY
+}
+
+enum StockTransactionType {
+  INWARD
+  ISSUE_TO_PRODUCTION
+  RETURN_FROM_PRODUCTION
+  TRANSFER_IN
+  TRANSFER_OUT
+  WASTAGE
+  ADJUSTMENT
+  FINISHED_GOODS_RECEIPT
+  DISPATCH
+  REVERSAL
+}
+
+enum ReservationStatus {
+  ACTIVE
+  CONSUMED
+  RELEASED
+  CANCELLED
+}
+
+enum QualityStatus {
+  VERIFIED
+  QUARANTINED
+  RELEASED
+  DISPATCHED
+}
+
+enum DispatchStatus {
+  DRAFT
+  DISPATCHED
+  DELIVERED
+  CANCELLED
+}
+
+enum AccountType {
+  ASSET
+  LIABILITY
+  EQUITY
+  REVENUE
+  EXPENSE
+}
+
+enum ExpenseStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  REJECTED
+  REVERSED
+}
+
+enum InvoiceStatus {
+  DRAFT
+  ISSUED
+  PARTIALLY_PAID
+  PAID
+  VOID
+}
+
+enum SupplierBillStatus {
+  DRAFT
+  POSTED
+  PARTIALLY_PAID
+  PAID
+  VOID
+}
+
+enum PaymentDirection {
+  INBOUND
+  OUTBOUND
+}
+
+enum PartyType {
+  CUSTOMER
+  SUPPLIER
+  EMPLOYEE
+  OTHER
+}
+
+enum PaymentStatus {
+  POSTED
+  REVERSED
+}
+
+enum ChargeBasis {
+  PER_PIECE
+  PER_PAIR
+  PER_DOZEN
+  PER_CARTON
+  PER_KG
+  PER_BATCH
+}
+
+enum BatchCostType {
+  RAW_MATERIAL
+  MANUFACTURING_CHARGE
+  OVERLOCKING_CHARGE
+  CLIPPING_CHARGE
+  MASTER_PACKING_CHARGE
+  OTHER_DIRECT_COST
+}
+
+enum EmploymentType {
+  FULL_TIME
+  PART_TIME
+  CONTRACT
+  PIECE_RATE
+}
+
+enum EmploymentStatus {
+  ACTIVE
+  ON_LEAVE
+  TERMINATED
+}
+
+enum AttendanceStatus {
+  PRESENT
+  ABSENT
+  HALF_DAY
+  LEAVE
+  HOLIDAY
+}
+
+enum PayType {
+  MONTHLY
+  DAILY
+  HOURLY
+  PIECE_RATE
+}
+
+enum PayrollRunStatus {
+  DRAFT
+  CALCULATED
+  SUBMITTED
+  APPROVED
+  CLOSED
+  REVERSED
+}
+
+enum AssistantRole {
+  USER
+  ASSISTANT
+  SYSTEM
+}
+
+// ============================================================================
+// IDENTITY & ACCESS
+// ============================================================================
+
+model User {
+  id           String     @id @default(uuid()) @db.Uuid
+  email        String     @unique @db.VarChar(255)
+  passwordHash String     @map("password_hash") @db.VarChar(512)
+  displayName  String     @map("display_name") @db.VarChar(150)
+  status       UserStatus @default(ACTIVE)
+  lastLoginAt  DateTime?  @map("last_login_at") @db.Timestamptz(6)
+  version      Int        @default(1)
+  createdAt    DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime   @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  userRoles                UserRole[]
+  sessions                 Session[]
+  auditEvents              AuditEvent[]
+  assistantConversations   AssistantConversation[]
+  createdOrders            SalesOrder[]              @relation("OrderCreatedBy")
+  createdBatches           ProductionBatch[]         @relation("BatchCreatedBy")
+  recordedStageTxns        StageTransaction[]        @relation("StageRecordedBy")
+  approvedStageTxns        StageTransaction[]        @relation("StageApprovedBy")
+  resolvedDiscrepancies    ProductionDiscrepancy[]   @relation("DiscrepancyResolvedBy")
+  qualityInspections       QualityInspection[]       @relation("InspectionInspector")
+  stockTransactions        StockTransaction[]        @relation("StockCreatedBy")
+  dispatches               Dispatch[]                @relation("DispatchCreatedBy")
+  expenses                 Expense[]                 @relation("ExpenseCreatedBy")
+  approvedExpenses         Expense[]                 @relation("ExpenseApprovedBy")
+  payments                 Payment[]                 @relation("PaymentCreatedBy")
+  approvedAttendance       AttendanceRecord[]        @relation("AttendanceApprovedBy")
+  createdPayrollRuns       PayrollRun[]              @relation("PayrollCreatedBy")
+  approvedPayrollRuns      PayrollRun[]              @relation("PayrollApprovedBy")
+  approvedProductionCredit EmployeeProductionCredit[] @relation("CreditApprovedBy")
+  idempotencyKeys          IdempotencyKey[]
+
+  @@map("users")
+}
+
+model Role {
+  id          String   @id @default(uuid()) @db.Uuid
+  code        String   @unique @db.VarChar(64)
+  name        String   @db.VarChar(120)
+  description String?  @db.VarChar(500)
+  isSystem    Boolean  @default(false) @map("is_system")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  userRoles       UserRole[]
+  rolePermissions RolePermission[]
+
+  @@map("roles")
+}
+
+model Permission {
+  id          String   @id @default(uuid()) @db.Uuid
+  code        String   @unique @db.VarChar(100)
+  description String   @db.VarChar(255)
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  rolePermissions RolePermission[]
+
+  @@map("permissions")
+}
+
+model UserRole {
+  userId     String   @map("user_id") @db.Uuid
+  roleId     String   @map("role_id") @db.Uuid
+  assignedAt DateTime @default(now()) @map("assigned_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  role Role @relation(fields: [roleId], references: [id], onDelete: Cascade)
+
+  @@id([userId, roleId])
+  @@map("user_roles")
+}
+
+model RolePermission {
+  roleId       String @map("role_id") @db.Uuid
+  permissionId String @map("permission_id") @db.Uuid
+
+  role       Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+  @@map("role_permissions")
+}
+
+model Session {
+  id               String    @id @default(uuid()) @db.Uuid
+  userId           String    @map("user_id") @db.Uuid
+  refreshTokenHash String    @map("refresh_token_hash") @db.VarChar(128)
+  expiresAt        DateTime  @map("expires_at") @db.Timestamptz(6)
+  revokedAt        DateTime? @map("revoked_at") @db.Timestamptz(6)
+  ipAddress        String?   @map("ip_address") @db.VarChar(64)
+  userAgent        String?   @map("user_agent") @db.VarChar(512)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([refreshTokenHash])
+  @@map("sessions")
+}
+
+// ============================================================================
+// COMPANY & MASTER DATA
+// ============================================================================
+
+model CompanySetting {
+  id            String   @id @default(uuid()) @db.Uuid
+  legalName     String   @default("") @map("legal_name") @db.VarChar(255)
+  displayName   String   @default("") @map("display_name") @db.VarChar(255)
+  taxId         String?  @map("tax_id") @db.VarChar(100)
+  email         String?  @db.VarChar(255)
+  phone         String?  @db.VarChar(50)
+  address       String?  @db.VarChar(500)
+  timezone      String   @default("UTC") @db.VarChar(64)
+  baseCurrency  String   @default("PKR") @map("base_currency") @db.VarChar(10)
+  configuration Json     @default("{}") @db.JsonB
+  version       Int      @default(1)
+  createdAt     DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("company_settings")
+}
+
+model Department {
+  id        String   @id @default(uuid()) @db.Uuid
+  code      String   @unique @db.VarChar(50)
+  name      String   @db.VarChar(120)
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  machines         Machine[]
+  productionStages ProductionStage[]
+  employees        Employee[]
+
+  @@map("departments")
+}
+
+model Customer {
+  id           String      @id @default(uuid()) @db.Uuid
+  customerCode String      @unique @map("customer_code") @db.VarChar(50)
+  legalName    String      @map("legal_name") @db.VarChar(255)
+  contactName  String?     @map("contact_name") @db.VarChar(150)
+  email        String?     @db.VarChar(255)
+  phone        String?     @db.VarChar(50)
+  addressLine1 String?     @map("address_line1") @db.VarChar(255)
+  city         String?     @db.VarChar(100)
+  country      String?     @db.VarChar(100)
+  taxNumber    String?     @map("tax_number") @db.VarChar(100)
+  status       PartyStatus @default(ACTIVE)
+  version      Int         @default(1)
+  createdAt    DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime    @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  salesOrders SalesOrder[]
+  invoices    Invoice[]
+  dispatches  Dispatch[]
+
+  @@index([status])
+  @@map("customers")
+}
+
+model Supplier {
+  id           String      @id @default(uuid()) @db.Uuid
+  supplierCode String      @unique @map("supplier_code") @db.VarChar(50)
+  legalName    String      @map("legal_name") @db.VarChar(255)
+  contactName  String?     @map("contact_name") @db.VarChar(150)
+  email        String?     @db.VarChar(255)
+  phone        String?     @db.VarChar(50)
+  addressLine1 String?     @map("address_line1") @db.VarChar(255)
+  city         String?     @db.VarChar(100)
+  country      String?     @db.VarChar(100)
+  taxNumber    String?     @map("tax_number") @db.VarChar(100)
+  status       PartyStatus @default(ACTIVE)
+  version      Int         @default(1)
+  createdAt    DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime    @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  supplierBills     SupplierBill[]
+  stockTransactions StockTransaction[]
+
+  @@index([status])
+  @@map("suppliers")
+}
+
+model Product {
+  id        String   @id @default(uuid()) @db.Uuid
+  sku       String   @unique @db.VarChar(80)
+  name      String   @db.VarChar(255)
+  season    String?  @db.VarChar(50)
+  category  String?  @db.VarChar(100)
+  active    Boolean  @default(true)
+  version   Int      @default(1)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  specifications    ProductSpecification[]
+  salesOrderLines   SalesOrderLine[]
+  stockTransactions StockTransaction[]
+  finishedGoodsLots FinishedGoodsLot[]
+  chargeRules       ChargeRule[]
+
+  @@index([active])
+  @@map("products")
+}
+
+model ProductSpecification {
+  id                 String    @id @default(uuid()) @db.Uuid
+  productId          String    @map("product_id") @db.Uuid
+  specificationName  String    @map("specification_name") @db.VarChar(120)
+  specificationValue String    @map("specification_value") @db.VarChar(255)
+  valueUnit          String?   @map("value_unit") @db.VarChar(50)
+  weightBasis        String?   @map("weight_basis") @db.VarChar(50)
+  effectiveFrom      DateTime  @default(now()) @map("effective_from") @db.Timestamptz(6)
+  effectiveTo        DateTime? @map("effective_to") @db.Timestamptz(6)
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  product Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@index([productId])
+  @@map("product_specifications")
+}
+
+model MeasurementUnit {
+  id               String        @id @default(uuid()) @db.Uuid
+  code             String        @unique @db.VarChar(24)
+  name             String        @db.VarChar(80)
+  dimension        UnitDimension
+  conversionFactor Decimal?      @map("conversion_factor") @db.Decimal(20, 6)
+  isBaseUnit       Boolean       @default(false) @map("is_base_unit")
+  active           Boolean       @default(true)
+  createdAt        DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  materials                Material[]
+  salesOrderLines          SalesOrderLine[]
+  productionBatches        ProductionBatch[]
+  stageTransactions        StageTransaction[]
+  stockTransactions        StockTransaction[]
+  materialReservations     MaterialReservation[]
+  finishedGoodsLots        FinishedGoodsLot[]
+  batchCostEntries         BatchCostEntry[]
+  employeeProductionCredit EmployeeProductionCredit[]
+
+  @@map("measurement_units")
+}
+
+model Material {
+  id           String   @id @default(uuid()) @db.Uuid
+  materialCode String   @unique @map("material_code") @db.VarChar(64)
+  name         String   @db.VarChar(255)
+  category     String?  @db.VarChar(100)
+  baseUnitId   String   @map("base_unit_id") @db.Uuid
+  reorderLevel Decimal  @default(0) @map("reorder_level") @db.Decimal(20, 6)
+  active       Boolean  @default(true)
+  version      Int      @default(1)
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  baseUnit             MeasurementUnit       @relation(fields: [baseUnitId], references: [id])
+  stockTransactions    StockTransaction[]
+  materialReservations MaterialReservation[]
+
+  @@index([active])
+  @@map("materials")
+}
+
+model Machine {
+  id           String        @id @default(uuid()) @db.Uuid
+  machineCode  String        @unique @map("machine_code") @db.VarChar(64)
+  name         String        @db.VarChar(150)
+  departmentId String        @map("department_id") @db.Uuid
+  machineType  String?       @map("machine_type") @db.VarChar(100)
+  status       MachineStatus @default(ACTIVE)
+  createdAt    DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  department        Department         @relation(fields: [departmentId], references: [id])
+  stageTransactions StageTransaction[]
+
+  @@index([departmentId])
+  @@map("machines")
+}
+
+// ============================================================================
+// SALES & PRODUCTION
+// ============================================================================
+
+model SalesOrder {
+  id          String           @id @default(uuid()) @db.Uuid
+  orderNumber String           @unique @map("order_number") @db.VarChar(64)
+  customerId  String           @map("customer_id") @db.Uuid
+  orderDate   DateTime         @map("order_date") @db.Timestamptz(6)
+  dueDate     DateTime?        @map("due_date") @db.Timestamptz(6)
+  status      SalesOrderStatus @default(DRAFT)
+  currency    String           @db.VarChar(10)
+  notes       String?          @db.VarChar(1000)
+  createdById String           @map("created_by") @db.Uuid
+  version     Int              @default(1)
+  createdAt   DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  customer  Customer         @relation(fields: [customerId], references: [id])
+  createdBy User             @relation("OrderCreatedBy", fields: [createdById], references: [id])
+  lines     SalesOrderLine[]
+  invoices  Invoice[]
+
+  @@index([customerId])
+  @@index([status])
+  @@map("sales_orders")
+}
+
+model SalesOrderLine {
+  id                    String   @id @default(uuid()) @db.Uuid
+  orderId               String   @map("order_id") @db.Uuid
+  productId             String   @map("product_id") @db.Uuid
+  specificationSnapshot Json     @default("[]") @map("specification_snapshot") @db.JsonB
+  orderedQuantity       Decimal  @map("ordered_quantity") @db.Decimal(20, 6)
+  unitId                String   @map("unit_id") @db.Uuid
+  unitPrice             Decimal  @map("unit_price") @db.Decimal(19, 4)
+  lineTotal             Decimal  @map("line_total") @db.Decimal(19, 4)
+  createdAt             DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  order             SalesOrder        @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  product           Product           @relation(fields: [productId], references: [id])
+  unit              MeasurementUnit   @relation(fields: [unitId], references: [id])
+  productionBatches ProductionBatch[]
+
+  @@index([orderId])
+  @@map("sales_order_lines")
+}
+
+model ProductionBatch {
+  id              String                @id @default(uuid()) @db.Uuid
+  batchNumber     String                @unique @map("batch_number") @db.VarChar(64)
+  orderLineId     String                @map("order_line_id") @db.Uuid
+  plannedQuantity Decimal               @map("planned_quantity") @db.Decimal(20, 6)
+  unitId          String                @map("unit_id") @db.Uuid
+  status          ProductionBatchStatus @default(DRAFT)
+  notes           String?               @db.VarChar(1000)
+  startedAt       DateTime?             @map("started_at") @db.Timestamptz(6)
+  completedAt     DateTime?             @map("completed_at") @db.Timestamptz(6)
+  createdById     String                @map("created_by") @db.Uuid
+  version         Int                   @default(1)
+  createdAt       DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime              @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  orderLine            SalesOrderLine          @relation(fields: [orderLineId], references: [id])
+  unit                 MeasurementUnit         @relation(fields: [unitId], references: [id])
+  createdBy            User                    @relation("BatchCreatedBy", fields: [createdById], references: [id])
+  stageTransactions    StageTransaction[]
+  discrepancies        ProductionDiscrepancy[]
+  qualityInspections   QualityInspection[]
+  stockTransactions    StockTransaction[]
+  materialReservations MaterialReservation[]
+  finishedGoodsLots    FinishedGoodsLot[]
+  batchCostEntries     BatchCostEntry[]
+
+  @@index([orderLineId])
+  @@index([status])
+  @@map("production_batches")
+}
+
+model ProductionStage {
+  id               String   @id @default(uuid()) @db.Uuid
+  code             String   @unique @db.VarChar(64)
+  name             String   @db.VarChar(120)
+  sequence         Int
+  departmentId     String   @map("department_id") @db.Uuid
+  requiresApproval Boolean  @default(true) @map("requires_approval")
+  active           Boolean  @default(true)
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  department         Department          @relation(fields: [departmentId], references: [id])
+  stageTransactions  StageTransaction[]
+  qualityInspections QualityInspection[]
+  chargeRules        ChargeRule[]
+
+  @@unique([sequence])
+  @@map("production_stages")
+}
+
+model StageTransaction {
+  id             String                 @id @default(uuid()) @db.Uuid
+  batchId        String                 @map("batch_id") @db.Uuid
+  stageId        String                 @map("stage_id") @db.Uuid
+  machineId      String?                @map("machine_id") @db.Uuid
+  operatorId     String?                @map("operator_id") @db.Uuid
+  receivedQty    Decimal                @map("received_qty") @db.Decimal(20, 6)
+  processedQty   Decimal                @map("processed_qty") @db.Decimal(20, 6)
+  acceptedQty    Decimal                @map("accepted_qty") @db.Decimal(20, 6)
+  rejectedQty    Decimal                @map("rejected_qty") @db.Decimal(20, 6)
+  pendingQty     Decimal                @map("pending_qty") @db.Decimal(20, 6)
+  transferredQty Decimal                @map("transferred_qty") @db.Decimal(20, 6)
+  unitId         String                 @map("unit_id") @db.Uuid
+  chargeRate     Decimal?               @map("charge_rate") @db.Decimal(19, 4)
+  chargeBasis    ChargeBasis?           @map("charge_basis")
+  chargeTotal    Decimal?               @map("charge_total") @db.Decimal(19, 4)
+  status         StageTransactionStatus @default(DRAFT)
+  notes          String?                @db.VarChar(1000)
+  rejectionReason String?               @map("rejection_reason") @db.VarChar(500)
+  startedAt      DateTime?              @map("started_at") @db.Timestamptz(6)
+  completedAt    DateTime?              @map("completed_at") @db.Timestamptz(6)
+  recordedById   String                 @map("recorded_by") @db.Uuid
+  approvedById   String?                @map("approved_by") @db.Uuid
+  version        Int                    @default(1)
+  createdAt      DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime               @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  batch             ProductionBatch            @relation(fields: [batchId], references: [id])
+  stage             ProductionStage            @relation(fields: [stageId], references: [id])
+  machine           Machine?                   @relation(fields: [machineId], references: [id])
+  operator          Employee?                  @relation(fields: [operatorId], references: [id])
+  unit              MeasurementUnit            @relation(fields: [unitId], references: [id])
+  recordedBy        User                       @relation("StageRecordedBy", fields: [recordedById], references: [id])
+  approvedBy        User?                      @relation("StageApprovedBy", fields: [approvedById], references: [id])
+  discrepancies     ProductionDiscrepancy[]
+  productionCredits EmployeeProductionCredit[]
+
+  @@index([batchId])
+  @@index([stageId])
+  @@index([status])
+  @@map("stage_transactions")
+}
+
+model ProductionDiscrepancy {
+  id                 String            @id @default(uuid()) @db.Uuid
+  batchId            String            @map("batch_id") @db.Uuid
+  stageTransactionId String            @map("stage_transaction_id") @db.Uuid
+  discrepancyType    DiscrepancyType   @map("discrepancy_type")
+  expectedQty        Decimal           @map("expected_qty") @db.Decimal(20, 6)
+  actualQty          Decimal           @map("actual_qty") @db.Decimal(20, 6)
+  varianceQty        Decimal           @map("variance_qty") @db.Decimal(20, 6)
+  reason             String?           @db.VarChar(1000)
+  status             DiscrepancyStatus @default(OPEN)
+  resolvedById       String?           @map("resolved_by") @db.Uuid
+  resolvedAt         DateTime?         @map("resolved_at") @db.Timestamptz(6)
+  createdAt          DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  batch            ProductionBatch  @relation(fields: [batchId], references: [id])
+  stageTransaction StageTransaction @relation(fields: [stageTransactionId], references: [id])
+  resolvedBy       User?            @relation("DiscrepancyResolvedBy", fields: [resolvedById], references: [id])
+
+  @@index([batchId])
+  @@index([status])
+  @@map("production_discrepancies")
+}
+
+model QualityInspection {
+  id               String           @id @default(uuid()) @db.Uuid
+  batchId          String           @map("batch_id") @db.Uuid
+  stageId          String?          @map("stage_id") @db.Uuid
+  inspectedQty     Decimal          @map("inspected_qty") @db.Decimal(20, 6)
+  acceptedQty      Decimal          @map("accepted_qty") @db.Decimal(20, 6)
+  rejectedQty      Decimal          @map("rejected_qty") @db.Decimal(20, 6)
+  inspectionResult InspectionResult @map("inspection_result")
+  notes            String?          @db.VarChar(1000)
+  inspectorId      String           @map("inspector_id") @db.Uuid
+  inspectedAt      DateTime         @default(now()) @map("inspected_at") @db.Timestamptz(6)
+  createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  batch     ProductionBatch  @relation(fields: [batchId], references: [id])
+  stage     ProductionStage? @relation(fields: [stageId], references: [id])
+  inspector User             @relation("InspectionInspector", fields: [inspectorId], references: [id])
+
+  @@index([batchId])
+  @@map("quality_inspections")
+}
+
+// ============================================================================
+// INVENTORY & DISPATCH
+// ============================================================================
+
+model StockLocation {
+  id           String            @id @default(uuid()) @db.Uuid
+  code         String            @unique @db.VarChar(50)
+  name         String            @db.VarChar(120)
+  locationType StockLocationType @map("location_type")
+  active       Boolean           @default(true)
+  createdAt    DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime          @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  stockTransactions StockTransaction[]
+  finishedGoodsLots FinishedGoodsLot[]
+
+  @@map("stock_locations")
+}
+
+model StockTransaction {
+  id              String               @id @default(uuid()) @db.Uuid
+  materialId      String?              @map("material_id") @db.Uuid
+  productId       String?              @map("product_id") @db.Uuid
+  batchId         String?              @map("batch_id") @db.Uuid
+  supplierId      String?              @map("supplier_id") @db.Uuid
+  locationId      String               @map("location_id") @db.Uuid
+  transactionType StockTransactionType @map("transaction_type")
+  quantity        Decimal              @db.Decimal(20, 6)
+  unitId          String               @map("unit_id") @db.Uuid
+  unitCost        Decimal?             @map("unit_cost") @db.Decimal(19, 4)
+  referenceType   String?              @map("reference_type") @db.VarChar(64)
+  referenceId     String?              @map("reference_id") @db.VarChar(120)
+  reason          String?              @db.VarChar(500)
+  occurredAt      DateTime             @default(now()) @map("occurred_at") @db.Timestamptz(6)
+  createdById     String               @map("created_by") @db.Uuid
+  reversalOfId    String?              @map("reversal_of_id") @db.Uuid
+  createdAt       DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  material   Material?          @relation(fields: [materialId], references: [id])
+  product    Product?           @relation(fields: [productId], references: [id])
+  batch      ProductionBatch?   @relation(fields: [batchId], references: [id])
+  supplier   Supplier?          @relation(fields: [supplierId], references: [id])
+  location   StockLocation      @relation(fields: [locationId], references: [id])
+  unit       MeasurementUnit    @relation(fields: [unitId], references: [id])
+  createdBy  User               @relation("StockCreatedBy", fields: [createdById], references: [id])
+  reversalOf StockTransaction?  @relation("StockReversal", fields: [reversalOfId], references: [id])
+  reversals  StockTransaction[] @relation("StockReversal")
+
+  @@index([materialId, locationId])
+  @@index([productId, locationId])
+  @@index([batchId])
+  @@index([occurredAt])
+  @@map("stock_transactions")
+}
+
+model MaterialReservation {
+  id         String            @id @default(uuid()) @db.Uuid
+  materialId String            @map("material_id") @db.Uuid
+  batchId    String            @map("batch_id") @db.Uuid
+  quantity   Decimal           @db.Decimal(20, 6)
+  unitId     String            @map("unit_id") @db.Uuid
+  status     ReservationStatus @default(ACTIVE)
+  reservedAt DateTime          @default(now()) @map("reserved_at") @db.Timestamptz(6)
+  releasedAt DateTime?         @map("released_at") @db.Timestamptz(6)
+
+  material Material        @relation(fields: [materialId], references: [id])
+  batch    ProductionBatch @relation(fields: [batchId], references: [id])
+  unit     MeasurementUnit @relation(fields: [unitId], references: [id])
+
+  @@index([materialId, status])
+  @@index([batchId])
+  @@map("material_reservations")
+}
+
+model FinishedGoodsLot {
+  id            String        @id @default(uuid()) @db.Uuid
+  lotNumber     String        @unique @map("lot_number") @db.VarChar(64)
+  batchId       String        @map("batch_id") @db.Uuid
+  productId     String        @map("product_id") @db.Uuid
+  locationId    String        @map("location_id") @db.Uuid
+  quantity      Decimal       @db.Decimal(20, 6)
+  unitId        String        @map("unit_id") @db.Uuid
+  qualityStatus QualityStatus @default(VERIFIED) @map("quality_status")
+  version       Int           @default(1)
+  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  batch         ProductionBatch @relation(fields: [batchId], references: [id])
+  product       Product         @relation(fields: [productId], references: [id])
+  location      StockLocation   @relation(fields: [locationId], references: [id])
+  unit          MeasurementUnit @relation(fields: [unitId], references: [id])
+  dispatchLines DispatchLine[]
+
+  @@index([batchId])
+  @@index([productId, locationId])
+  @@map("finished_goods_lots")
+}
+
+model Dispatch {
+  id             String         @id @default(uuid()) @db.Uuid
+  dispatchNumber String         @unique @map("dispatch_number") @db.VarChar(64)
+  customerId     String         @map("customer_id") @db.Uuid
+  dispatchDate   DateTime       @default(now()) @map("dispatch_date") @db.Timestamptz(6)
+  vehicleNumber  String?        @map("vehicle_number") @db.VarChar(80)
+  reference      String?        @db.VarChar(120)
+  notes          String?        @db.VarChar(1000)
+  status         DispatchStatus @default(DISPATCHED)
+  createdById    String         @map("created_by") @db.Uuid
+  createdAt      DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  customer  Customer       @relation(fields: [customerId], references: [id])
+  createdBy User           @relation("DispatchCreatedBy", fields: [createdById], references: [id])
+  lines     DispatchLine[]
+
+  @@index([customerId])
+  @@map("dispatches")
+}
+
+model DispatchLine {
+  id         String  @id @default(uuid()) @db.Uuid
+  dispatchId String  @map("dispatch_id") @db.Uuid
+  lotId      String  @map("lot_id") @db.Uuid
+  quantity   Decimal @db.Decimal(20, 6)
+
+  dispatch Dispatch         @relation(fields: [dispatchId], references: [id], onDelete: Cascade)
+  lot      FinishedGoodsLot @relation(fields: [lotId], references: [id])
+
+  @@index([dispatchId])
+  @@map("dispatch_lines")
+}
+
+// ============================================================================
+// FINANCE & COSTING
+// ============================================================================
+
+model Account {
+  id          String      @id @default(uuid()) @db.Uuid
+  accountCode String      @unique @map("account_code") @db.VarChar(50)
+  name        String      @db.VarChar(150)
+  accountType AccountType @map("account_type")
+  active      Boolean     @default(true)
+  createdAt   DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@map("accounts")
+}
+
+model ExpenseCategory {
+  id        String   @id @default(uuid()) @db.Uuid
+  code      String   @unique @db.VarChar(50)
+  name      String   @db.VarChar(120)
+  active    Boolean  @default(true)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  expenses Expense[]
+
+  @@map("expense_categories")
+}
+
+model Expense {
+  id            String        @id @default(uuid()) @db.Uuid
+  expenseNumber String        @unique @map("expense_number") @db.VarChar(64)
+  categoryId    String        @map("category_id") @db.Uuid
+  expenseDate   DateTime      @map("expense_date") @db.Timestamptz(6)
+  description   String        @db.VarChar(500)
+  amount        Decimal       @db.Decimal(19, 4)
+  currency      String        @db.VarChar(10)
+  paymentMethod String        @map("payment_method") @db.VarChar(50)
+  status        ExpenseStatus @default(DRAFT)
+  createdById   String        @map("created_by") @db.Uuid
+  approvedById  String?       @map("approved_by") @db.Uuid
+  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  category   ExpenseCategory @relation(fields: [categoryId], references: [id])
+  createdBy  User            @relation("ExpenseCreatedBy", fields: [createdById], references: [id])
+  approvedBy User?           @relation("ExpenseApprovedBy", fields: [approvedById], references: [id])
+
+  @@index([categoryId])
+  @@index([status])
+  @@map("expenses")
+}
+
+model Invoice {
+  id            String        @id @default(uuid()) @db.Uuid
+  invoiceNumber String        @unique @map("invoice_number") @db.VarChar(64)
+  customerId    String        @map("customer_id") @db.Uuid
+  orderId       String?       @map("order_id") @db.Uuid
+  issueDate     DateTime      @map("issue_date") @db.Timestamptz(6)
+  dueDate       DateTime?     @map("due_date") @db.Timestamptz(6)
+  subtotal      Decimal       @db.Decimal(19, 4)
+  taxAmount     Decimal       @default(0) @map("tax_amount") @db.Decimal(19, 4)
+  total         Decimal       @db.Decimal(19, 4)
+  currency      String        @db.VarChar(10)
+  status        InvoiceStatus @default(DRAFT)
+  version       Int           @default(1)
+  createdAt     DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime      @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  customer Customer    @relation(fields: [customerId], references: [id])
+  order    SalesOrder? @relation(fields: [orderId], references: [id])
+  payments Payment[]
+
+  @@index([customerId])
+  @@index([status])
+  @@map("invoices")
+}
+
+model SupplierBill {
+  id         String             @id @default(uuid()) @db.Uuid
+  billNumber String             @unique @map("bill_number") @db.VarChar(64)
+  supplierId String             @map("supplier_id") @db.Uuid
+  billDate   DateTime           @map("bill_date") @db.Timestamptz(6)
+  dueDate    DateTime?          @map("due_date") @db.Timestamptz(6)
+  total      Decimal            @db.Decimal(19, 4)
+  currency   String             @db.VarChar(10)
+  status     SupplierBillStatus @default(POSTED)
+  notes      String?            @db.VarChar(500)
+  version    Int                @default(1)
+  createdAt  DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime           @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  supplier Supplier  @relation(fields: [supplierId], references: [id])
+  payments Payment[]
+
+  @@index([supplierId])
+  @@index([status])
+  @@map("supplier_bills")
+}
+
+model Payment {
+  id             String           @id @default(uuid()) @db.Uuid
+  paymentNumber  String           @unique @map("payment_number") @db.VarChar(64)
+  direction      PaymentDirection
+  partyType      PartyType        @map("party_type")
+  partyId        String           @map("party_id") @db.Uuid
+  invoiceId      String?          @map("invoice_id") @db.Uuid
+  supplierBillId String?          @map("supplier_bill_id") @db.Uuid
+  paymentDate    DateTime         @map("payment_date") @db.Timestamptz(6)
+  amount         Decimal          @db.Decimal(19, 4)
+  currency       String           @db.VarChar(10)
+  method         String           @db.VarChar(50)
+  reference      String?          @db.VarChar(120)
+  reversalReason String?          @map("reversal_reason") @db.VarChar(500)
+  reversalOfId   String?          @map("reversal_of_id") @db.Uuid
+  status         PaymentStatus    @default(POSTED)
+  createdById    String           @map("created_by") @db.Uuid
+  createdAt      DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  invoice      Invoice?      @relation(fields: [invoiceId], references: [id])
+  supplierBill SupplierBill? @relation(fields: [supplierBillId], references: [id])
+  createdBy    User          @relation("PaymentCreatedBy", fields: [createdById], references: [id])
+  reversalOf   Payment?      @relation("PaymentReversal", fields: [reversalOfId], references: [id])
+  reversals    Payment[]     @relation("PaymentReversal")
+
+  @@index([partyType, partyId])
+  @@index([invoiceId])
+  @@index([supplierBillId])
+  @@map("payments")
+}
+
+model ChargeRule {
+  id            String      @id @default(uuid()) @db.Uuid
+  stageId       String      @map("stage_id") @db.Uuid
+  productId     String?     @map("product_id") @db.Uuid
+  rate          Decimal     @db.Decimal(19, 4)
+  basis         ChargeBasis
+  currency      String      @db.VarChar(10)
+  effectiveFrom DateTime    @map("effective_from") @db.Timestamptz(6)
+  effectiveTo   DateTime?   @map("effective_to") @db.Timestamptz(6)
+  active        Boolean     @default(true)
+  createdAt     DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  stage   ProductionStage @relation(fields: [stageId], references: [id])
+  product Product?        @relation(fields: [productId], references: [id])
+
+  @@index([stageId, productId, active])
+  @@map("charge_rules")
+}
+
+model BatchCostEntry {
+  id         String        @id @default(uuid()) @db.Uuid
+  batchId    String        @map("batch_id") @db.Uuid
+  costType   BatchCostType @map("cost_type")
+  sourceType String        @map("source_type") @db.VarChar(64)
+  sourceId   String?       @map("source_id") @db.VarChar(120)
+  quantity   Decimal?      @db.Decimal(20, 6)
+  unitId     String?       @map("unit_id") @db.Uuid
+  rate       Decimal?      @db.Decimal(19, 4)
+  amount     Decimal       @db.Decimal(19, 4)
+  currency   String        @db.VarChar(10)
+  createdAt  DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  batch ProductionBatch  @relation(fields: [batchId], references: [id])
+  unit  MeasurementUnit? @relation(fields: [unitId], references: [id])
+
+  @@index([batchId])
+  @@map("batch_cost_entries")
+}
+
+// ============================================================================
+// HR & PAYROLL
+// ============================================================================
+
+model Employee {
+  id               String           @id @default(uuid()) @db.Uuid
+  employeeNumber   String           @unique @map("employee_number") @db.VarChar(64)
+  fullName         String           @map("full_name") @db.VarChar(150)
+  phone            String?          @db.VarChar(50)
+  email            String?          @db.VarChar(255)
+  nationalId       String?          @map("national_id") @db.VarChar(64)
+  address          String?          @db.VarChar(500)
+  departmentId     String           @map("department_id") @db.Uuid
+  employmentType   EmploymentType   @map("employment_type")
+  joiningDate      DateTime         @map("joining_date") @db.Timestamptz(6)
+  employmentStatus EmploymentStatus @default(ACTIVE) @map("employment_status")
+  version          Int              @default(1)
+  createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  department        Department                 @relation(fields: [departmentId], references: [id])
+  attendanceRecords AttendanceRecord[]
+  salaryStructures  SalaryStructure[]
+  payrollLines      PayrollLine[]
+  stageTransactions StageTransaction[]
+  productionCredits EmployeeProductionCredit[]
+
+  @@index([departmentId])
+  @@index([employmentStatus])
+  @@map("employees")
+}
+
+model AttendanceRecord {
+  id               String           @id @default(uuid()) @db.Uuid
+  employeeId       String           @map("employee_id") @db.Uuid
+  workDate         DateTime         @map("work_date") @db.Date
+  shiftCode        String?          @map("shift_code") @db.VarChar(32)
+  attendanceStatus AttendanceStatus @map("attendance_status")
+  checkIn          DateTime?        @map("check_in") @db.Timestamptz(6)
+  checkOut         DateTime?        @map("check_out") @db.Timestamptz(6)
+  overtimeMinutes  Int              @default(0) @map("overtime_minutes")
+  correctionReason String?          @map("correction_reason") @db.VarChar(500)
+  approvedById     String?          @map("approved_by") @db.Uuid
+  approvedAt       DateTime?        @map("approved_at") @db.Timestamptz(6)
+  createdAt        DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  employee   Employee @relation(fields: [employeeId], references: [id])
+  approvedBy User?    @relation("AttendanceApprovedBy", fields: [approvedById], references: [id])
+
+  @@unique([employeeId, workDate])
+  @@index([workDate])
+  @@map("attendance_records")
+}
+
+model SalaryStructure {
+  id            String    @id @default(uuid()) @db.Uuid
+  employeeId    String    @map("employee_id") @db.Uuid
+  payType       PayType   @map("pay_type")
+  baseAmount    Decimal   @map("base_amount") @db.Decimal(19, 4)
+  overtimeRate  Decimal   @default(0) @map("overtime_rate") @db.Decimal(19, 4)
+  currency      String    @db.VarChar(10)
+  effectiveFrom DateTime  @map("effective_from") @db.Timestamptz(6)
+  effectiveTo   DateTime? @map("effective_to") @db.Timestamptz(6)
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  employee Employee @relation(fields: [employeeId], references: [id])
+
+  @@index([employeeId, effectiveFrom])
+  @@map("salary_structures")
+}
+
+model PayrollRun {
+  id           String           @id @default(uuid()) @db.Uuid
+  runNumber    String           @unique @map("run_number") @db.VarChar(64)
+  periodStart  DateTime         @map("period_start") @db.Date
+  periodEnd    DateTime         @map("period_end") @db.Date
+  status       PayrollRunStatus @default(DRAFT)
+  notes        String?          @db.VarChar(500)
+  createdById  String           @map("created_by") @db.Uuid
+  approvedById String?          @map("approved_by") @db.Uuid
+  approvedAt   DateTime?        @map("approved_at") @db.Timestamptz(6)
+  closedAt     DateTime?        @map("closed_at") @db.Timestamptz(6)
+  version      Int              @default(1)
+  createdAt    DateTime         @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime         @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  createdBy  User          @relation("PayrollCreatedBy", fields: [createdById], references: [id])
+  approvedBy User?         @relation("PayrollApprovedBy", fields: [approvedById], references: [id])
+  lines      PayrollLine[]
+
+  @@index([periodStart, periodEnd])
+  @@index([status])
+  @@map("payroll_runs")
+}
+
+model PayrollLine {
+  id           String  @id @default(uuid()) @db.Uuid
+  payrollRunId String  @map("payroll_run_id") @db.Uuid
+  employeeId   String  @map("employee_id") @db.Uuid
+  grossPay     Decimal @map("gross_pay") @db.Decimal(19, 4)
+  overtimePay  Decimal @default(0) @map("overtime_pay") @db.Decimal(19, 4)
+  pieceRatePay Decimal @default(0) @map("piece_rate_pay") @db.Decimal(19, 4)
+  advances     Decimal @default(0) @db.Decimal(19, 4)
+  deductions   Decimal @default(0) @db.Decimal(19, 4)
+  netPay       Decimal @map("net_pay") @db.Decimal(19, 4)
+  currency     String  @db.VarChar(10)
+  snapshot     Json    @default("{}") @db.JsonB
+
+  payrollRun PayrollRun @relation(fields: [payrollRunId], references: [id], onDelete: Cascade)
+  employee   Employee   @relation(fields: [employeeId], references: [id])
+
+  @@unique([payrollRunId, employeeId])
+  @@map("payroll_lines")
+}
+
+model EmployeeProductionCredit {
+  id                 String   @id @default(uuid()) @db.Uuid
+  employeeId         String   @map("employee_id") @db.Uuid
+  stageTransactionId String   @map("stage_transaction_id") @db.Uuid
+  verifiedQuantity   Decimal  @map("verified_quantity") @db.Decimal(20, 6)
+  unitId             String   @map("unit_id") @db.Uuid
+  rate               Decimal  @db.Decimal(19, 4)
+  amount             Decimal  @db.Decimal(19, 4)
+  approvedById       String   @map("approved_by") @db.Uuid
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  employee         Employee         @relation(fields: [employeeId], references: [id])
+  stageTransaction StageTransaction @relation(fields: [stageTransactionId], references: [id])
+  unit             MeasurementUnit  @relation(fields: [unitId], references: [id])
+  approvedBy       User             @relation("CreditApprovedBy", fields: [approvedById], references: [id])
+
+  @@index([employeeId])
+  @@map("employee_production_credits")
+}
+
+// ============================================================================
+// AUDIT, ASSISTANT, OUTBOX & IDEMPOTENCY
+// ============================================================================
+
+model AuditEvent {
+  id          String   @id @default(uuid()) @db.Uuid
+  actorUserId String?  @map("actor_user_id") @db.Uuid
+  action      String   @db.VarChar(100)
+  entityType  String   @map("entity_type") @db.VarChar(100)
+  entityId    String   @map("entity_id") @db.VarChar(120)
+  beforeData  Json?    @map("before_data") @db.JsonB
+  afterData   Json?    @map("after_data") @db.JsonB
+  requestId   String?  @map("request_id") @db.VarChar(120)
+  ipAddress   String?  @map("ip_address") @db.VarChar(64)
+  userAgent   String?  @map("user_agent") @db.VarChar(512)
+  occurredAt  DateTime @default(now()) @map("occurred_at") @db.Timestamptz(6)
+
+  actor User? @relation(fields: [actorUserId], references: [id])
+
+  @@index([actorUserId])
+  @@index([entityType, entityId])
+  @@index([occurredAt])
+  @@map("audit_events")
+}
+
+model AssistantConversation {
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @map("user_id") @db.Uuid
+  title     String   @db.VarChar(255)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  user     User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  messages AssistantMessage[]
+
+  @@index([userId])
+  @@map("assistant_conversations")
+}
+
+model AssistantMessage {
+  id             String        @id @default(uuid()) @db.Uuid
+  conversationId String        @map("conversation_id") @db.Uuid
+  role           AssistantRole
+  content        String        @db.Text
+  provider       String?       @db.VarChar(64)
+  model          String?       @db.VarChar(120)
+  tokenUsage     Json?         @map("token_usage") @db.JsonB
+  createdAt      DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  conversation AssistantConversation @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+
+  @@index([conversationId])
+  @@map("assistant_messages")
+}
+
+model OutboxEvent {
+  id            String    @id @default(uuid()) @db.Uuid
+  eventType     String    @map("event_type") @db.VarChar(120)
+  aggregateType String    @map("aggregate_type") @db.VarChar(100)
+  aggregateId   String    @map("aggregate_id") @db.VarChar(120)
+  payload       Json      @db.JsonB
+  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  processedAt   DateTime? @map("processed_at") @db.Timestamptz(6)
+  attempts      Int       @default(0)
+
+  @@index([processedAt])
+  @@map("outbox_events")
+}
+
+model IdempotencyKey {
+  id             String   @id @default(uuid()) @db.Uuid
+  key            String   @db.VarChar(150)
+  route          String   @db.VarChar(255)
+  userId         String   @map("user_id") @db.Uuid
+  requestHash    String   @map("request_hash") @db.VarChar(128)
+  responseStatus Int      @map("response_status")
+  responseBody   Json     @map("response_body") @db.JsonB
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([key, route, userId])
+  @@map("idempotency_keys")
+}
