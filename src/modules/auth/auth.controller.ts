@@ -94,16 +94,17 @@ export class AuthController {
 
   private setAuthCookies(res: Response, accessToken: string, refreshToken: string): void {
     const secure = this.configService.get<boolean>('cookieSecure') ?? false;
+    const sameSite = secure ? 'none' : 'lax';
     res.cookie('access_token', accessToken, {
       httpOnly: true,
-      sameSite: 'lax',
+      sameSite,
       secure,
       path: '/',
       maxAge: 15 * 60 * 1000,
     });
     res.cookie('refresh_token', refreshToken, {
       httpOnly: true,
-      sameSite: 'lax',
+      sameSite,
       secure,
       path: '/',
       maxAge: 7 * 24 * 60 * 60 * 1000,
